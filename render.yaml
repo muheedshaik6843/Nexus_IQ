@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: nexusiq-api
+    name: nexusiq-api-muheedshaik6843
     runtime: docker
     dockerContext: ./backend
     dockerfilePath: ./backend/Dockerfile
@@ -8,11 +8,17 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: APP_ENV
-        value: staging
+        value: production
       - key: DATABASE_URL
-        fromDatabase: {name: nexusiq-db, property: connectionString}
+        fromDatabase:
+          name: nexusiq-db
+          property: connectionString
       - key: JWT_SECRET
         generateValue: true
+      - key: ACCESS_TOKEN_MINUTES
+        value: "30"
+      - key: LOCAL_SERVICES
+        value: "false"
       - key: QDRANT_URL
         sync: false
       - key: QDRANT_API_KEY
@@ -25,10 +31,43 @@ services:
         sync: false
       - key: S3_SECRET_KEY
         sync: false
-      - key: HF_TOKEN
-        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: MAX_UPLOAD_MB
+        value: "20"
       - key: LLM_MODE
-        value: provider
+        value: nvidia
+      - key: NVIDIA_MODEL
+        value: nvidia/nemotron-3.5-bolt-e4b
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: LOG_LEVEL
+        value: INFO
+      - key: FRONTEND_ORIGINS
+        value: https://nexusiq-web-muheedshaik6843.onrender.com
+
+  - type: web
+    name: nexusiq-web-muheedshaik6843
+    runtime: static
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: ./frontend/dist
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: nexusiq-api
+          envVarKey: RENDER_EXTERNAL_URL
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+
 databases:
   - name: nexusiq-db
     plan: free

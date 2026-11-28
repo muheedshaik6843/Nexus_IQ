@@ -21,6 +21,12 @@ API: `http://localhost:8000/docs`; UI: `http://localhost:5173`. Run migrations w
 
 Use managed Qdrant Cloud and S3-compatible object storage for a remote demo. Never put service-role credentials or provider keys in browser code. `ORG_ID` is derived from the authenticated principal and membership query; clients cannot choose tenant scope.
 
+## Public Render demo
+
+The root `render.yaml` defines a public static frontend, FastAPI web service, and Render Postgres database. Before creating the Blueprint, provision a Qdrant Cloud cluster and an S3-compatible bucket (for example, Cloudflare R2). During Blueprint setup, supply `QDRANT_URL`, `QDRANT_API_KEY`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, and `NVIDIA_API_KEY` as Render secrets. The backend runs Alembic migrations at startup; then open the static site URL and create the first owner account through Sign up.
+
+This is a public demo configuration, not durable production hosting. Render Free web services sleep when idle and use ephemeral filesystems; the included free Postgres database expires after 30 days. Qdrant and object storage must be external so document indexes and originals survive service restarts. Review the free-tier limits and add signup abuse controls before inviting a broad public audience.
+
 ## Run checks
 
 ```bash
