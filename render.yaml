@@ -20,13 +20,13 @@ services:
       - key: LOCAL_SERVICES
         value: "false"
       - key: QDRANT_URL
-        sync: false
+        value: https://e736cab6-9aa6-4153-b622-16dab105f894.ap-northeast-2-0.aws.cloud.qdrant.io
       - key: QDRANT_API_KEY
         sync: false
       - key: S3_ENDPOINT_URL
-        sync: false
+        value: https://jwmpujjfddbjpmjpeqbv.storage.supabase.co/storage/v1/s3
       - key: S3_BUCKET
-        sync: false
+        value: nexusiq-docs
       - key: S3_ACCESS_KEY
         sync: false
       - key: S3_SECRET_KEY
