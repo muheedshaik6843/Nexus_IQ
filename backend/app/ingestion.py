@@ -22,6 +22,15 @@ _ocr_engine = None
 
 def _ocr_text(image) -> str:
     """Run local OCR. OCR never sends document images to an external service."""
+    if not settings.local_services:
+        # RapidOCR's ONNX runtime can exceed Render's 512 MB free instance limit
+        # when loaded alongside the embedding models. Tesseract uses a separate,
+        # bounded subprocess in production; local development keeps RapidOCR.
+        import pytesseract
+        from PIL import Image
+        if isinstance(image, (bytes, bytearray)):
+            image = Image.open(io.BytesIO(image))
+        return pytesseract.image_to_string(image.convert("RGB"))
     global _ocr_engine
     from rapidocr import RapidOCR
 
@@ -262,3 +271,4 @@ def retrieve(org_id: str, query: str, limit=16, document_ids=None):
                                   using="lexical", filter=filt, limit=80)],
         query=models.FusionQuery(fusion=models.Fusion.RRF), limit=limit, with_payload=True)
     return [{**p.payload, "score": p.score} for p in result.points]
+
