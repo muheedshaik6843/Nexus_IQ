@@ -28,10 +28,15 @@ function App() {
   const [error, setError] = useState('');
 
   async function request(path: string, init: RequestInit = {}) {
-    const response = await fetch(API + path, {
-      ...init,
-      headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    });
+    let response: Response;
+    try {
+      response = await fetch(API + path, {
+        ...init,
+        headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      });
+    } catch {
+      throw new Error('Could not reach the API. Render may be waking the service; wait a moment and retry.');
+    }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       if (response.status === 401 && token) {
@@ -82,6 +87,12 @@ function App() {
   }
 
   useEffect(() => { if (token) void refresh(); }, [token]);
+
+  useEffect(() => {
+    if (!token || !docs.some(document => document.status === 'processing')) return;
+    const timer = window.setInterval(() => { void refresh(); }, 3000);
+    return () => window.clearInterval(timer);
+  }, [token, docs]);
 
   async function upload(file?: File) {
     if (!file) return;
@@ -238,3 +249,4 @@ function App() {
 }
 
 export default App;
+
