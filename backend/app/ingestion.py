@@ -155,14 +155,14 @@ def split_pages(pages, size=1500, overlap=220):
 
 
 def embed(texts: list[str]) -> list[list[float]]:
-    if settings.local_services:
+    # Use the bundled FastEmbed model in local mode and as the production fallback
+    # when no hosted Hugging Face inference token has been configured.
+    if settings.local_services or not settings.hf_token:
         from fastembed import TextEmbedding
         global _dense_model
         if _dense_model is None:
             _dense_model = TextEmbedding(model_name=settings.hf_embed_model)
         return [v.tolist() for v in _dense_model.embed(texts)]
-    if not settings.hf_token:
-        raise RuntimeError("HF_TOKEN is required for embedding")
     import httpx
     r = httpx.post("https://router.huggingface.co/hf-inference/models/" + settings.hf_embed_model,
                    headers={"Authorization": "Bearer " + settings.hf_token},
