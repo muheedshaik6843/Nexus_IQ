@@ -123,9 +123,18 @@ async def upload(background_tasks:BackgroundTasks,file:UploadFile=File(...),p=De
     if len(data)>settings.max_upload_mb*1024*1024: raise HTTPException(413,"Upload too large")
     sha=hashlib.sha256(data).hexdigest()
     existing=db.scalar(select(Document).where(Document.org_id==p["org_id"],Document.sha256==sha))
-    if existing: return {"id":existing.id,"status":existing.status,"deduplicated":True}
-    doc=Document(org_id=p["org_id"],uploaded_by=p["user"].id,filename=name,mime_type=allowed[ext],byte_size=len(data),sha256=sha,object_key=f"{p['org_id']}/{uuid.uuid4()}/{name}",status="processing")
-    db.add(doc); db.commit(); db.refresh(doc)
+    if existing and existing.status != "failed":
+        return {"id":existing.id,"status":existing.status,"deduplicated":True}
+    if existing:
+        # Re-uploading the same failed file is an explicit retry. Re-store it in
+        # case the previous request died between creating the row and S3 upload.
+        doc = existing
+        doc.status = "processing"
+        doc.error_code = None
+        db.commit()
+    else:
+        doc=Document(org_id=p["org_id"],uploaded_by=p["user"].id,filename=name,mime_type=allowed[ext],byte_size=len(data),sha256=sha,object_key=f"{p['org_id']}/{uuid.uuid4()}/{name}",status="processing")
+        db.add(doc); db.commit(); db.refresh(doc)
     try:
         put(doc.object_key,data,doc.mime_type)
         background_tasks.add_task(_ingest_document, doc.id)
