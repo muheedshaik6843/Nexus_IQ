@@ -32,7 +32,7 @@ services:
       - key: S3_SECRET_KEY
         sync: false
       - key: S3_REGION
-        value: auto
+        value: ap-northeast-1
       - key: MAX_UPLOAD_MB
         value: "20"
       - key: LLM_MODE
