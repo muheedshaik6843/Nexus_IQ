@@ -55,7 +55,7 @@ services:
       - key: VITE_API_URL
         fromService:
           type: web
-          name: nexusiq-api
+          name: nexusiq-api-muheedshaik6843
           envVarKey: RENDER_EXTERNAL_URL
     headers:
       - path: /*
