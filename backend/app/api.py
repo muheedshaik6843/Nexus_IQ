@@ -1,13 +1,13 @@
 import hashlib, logging, re, uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .config import settings
-from .db import get_db
+from .db import get_db, SessionLocal
 from .models import User, Membership, Organization, Document, Conversation, Message, Approval, AuditEvent
 from .security import principal, verify_password, hash_password, mint, require_role
 from .storage import ensure_bucket, put, get
@@ -20,6 +20,13 @@ logging.basicConfig(level=settings.log_level)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_bucket()
+    # A Render restart can interrupt an in-process background task. Make that
+    # visible and allow the user to retry instead of leaving a document stuck.
+    from sqlalchemy import update
+    with SessionLocal() as db:
+        db.execute(update(Document).where(Document.status == "processing").values(
+            status="failed", error_code="worker_restarted"))
+        db.commit()
     yield
     from .ingestion import _qdrant_client
     if _qdrant_client is not None and settings.local_services: _qdrant_client.close()
@@ -78,8 +85,36 @@ def me(p=Depends(principal),db:Session=Depends(get_db)):
     org=db.get(Organization,p["org_id"])
     return {"id":p["user"].id,"email":p["user"].email,"organization_id":p["org_id"],"organization_name":org.name if org else "Workspace","role":p["role"]}
 
+def _ingest_document(document_id: str):
+    """Process a persisted upload outside the request so large files cannot time out the browser."""
+    with SessionLocal() as db:
+        doc = db.get(Document, document_id)
+        if doc is None or doc.status != "processing":
+            return
+        try:
+            raw = get(doc.object_key)
+            pages = extract(doc.filename, raw)
+            count, page_count = index_document(doc.org_id, doc.id, doc.filename, doc.sha256, pages)
+            doc.status = "ready"
+            doc.chunk_count = count
+            doc.page_count = page_count
+            doc.error_code = None
+            db.add(AuditEvent(org_id=doc.org_id, actor_id=doc.uploaded_by, event_type="document.ingested",
+                              resource_type="document", resource_id=doc.id,
+                              metadata_json={"sha256": doc.sha256, "chunks": count}))
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            doc = db.get(Document, document_id)
+            if doc is not None:
+                doc.status = "failed"
+                doc.error_code = type(exc).__name__[:60]
+                db.commit()
+            logging.exception("ingestion failed document=%s", document_id)
+
+
 @app.post("/v1/documents",status_code=202)
-async def upload(file:UploadFile=File(...),p=Depends(principal),db:Session=Depends(get_db)):
+async def upload(background_tasks:BackgroundTasks,file:UploadFile=File(...),p=Depends(principal),db:Session=Depends(get_db)):
     allowed={"pdf":"application/pdf","docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","txt":"text/plain","md":"text/markdown"}
     name=(file.filename or "upload").replace("\\","/").split("/")[-1]
     ext=name.rsplit(".",1)[-1].lower() if "." in name else ""
@@ -90,17 +125,15 @@ async def upload(file:UploadFile=File(...),p=Depends(principal),db:Session=Depen
     existing=db.scalar(select(Document).where(Document.org_id==p["org_id"],Document.sha256==sha))
     if existing: return {"id":existing.id,"status":existing.status,"deduplicated":True}
     doc=Document(org_id=p["org_id"],uploaded_by=p["user"].id,filename=name,mime_type=allowed[ext],byte_size=len(data),sha256=sha,object_key=f"{p['org_id']}/{uuid.uuid4()}/{name}",status="processing")
-    db.add(doc); db.flush()
+    db.add(doc); db.commit(); db.refresh(doc)
     try:
         put(doc.object_key,data,doc.mime_type)
-        pages=extract(name,data); count,page_count=index_document(p["org_id"],doc.id,name,sha,pages)
-        doc.status="ready"; doc.chunk_count=count; doc.page_count=page_count
-        db.add(AuditEvent(org_id=p["org_id"],actor_id=p["user"].id,event_type="document.ingested",resource_type="document",resource_id=doc.id,metadata_json={"sha256":sha,"chunks":count}))
-        db.commit()
+        background_tasks.add_task(_ingest_document, doc.id)
     except Exception as exc:
-        db.rollback(); doc=db.get(Document,doc.id); doc.status="failed"; doc.error_code=type(exc).__name__[:60]; db.commit()
-        logging.exception("ingestion failed document=%s",doc.id); raise HTTPException(502,"Document ingestion failed; retry or inspect admin logs") from exc
-    return {"id":doc.id,"status":doc.status,"chunks":doc.chunk_count,"pages":doc.page_count}
+        doc.status="failed"; doc.error_code=type(exc).__name__[:60]; db.commit()
+        logging.exception("document storage failed document=%s",doc.id)
+        raise HTTPException(502,"Could not store the document. Check Supabase Storage credentials and retry.") from exc
+    return {"id":doc.id,"status":"processing","chunks":0,"pages":None}
 
 @app.get("/v1/documents")
 def documents(p=Depends(principal),db:Session=Depends(get_db)):
@@ -175,3 +208,4 @@ def approval_decision(approval_id:str,body:ApprovalIn,p=Depends(require_role("ow
     row.status="approved" if body.approved else "rejected"; row.decided_by=p["user"].id; row.decision_note=body.note; row.decided_at=datetime.now(timezone.utc)
     db.add(AuditEvent(org_id=p["org_id"],actor_id=p["user"].id,event_type="approval.decided",resource_type="approval",resource_id=row.id,metadata_json={"approved":body.approved}))
     db.commit(); return {"id":row.id,"status":row.status}
+
