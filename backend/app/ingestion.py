@@ -267,9 +267,9 @@ def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
         raise ValueError("no_extractable_text")
     client = qdrant()
     # Smaller batches in production (Render free tier: 512 MB RAM) to avoid
-    # OOM during embedding + Qdrant upload. Batch size 1 keeps memory flat
-    # at the cost of more Qdrant round trips — better than crashing.
-    batch_size = 1 if not settings.local_services else 32
+    # OOM during embedding + Qdrant upload. Batch size 4 balances memory
+    # safety with throughput — better than crashing, faster than 1.
+    batch_size = 4 if not settings.local_services else 32
     first_batch = chunks[:batch_size]
     first_vectors = embed([x["text"] for x in first_batch])
     # The collection may not exist on the first upload. Create it before
