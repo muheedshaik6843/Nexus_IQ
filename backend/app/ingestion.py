@@ -1,8 +1,10 @@
 import hashlib
 import io
 import logging
+import math
 import re
 import uuid
+from threading import Lock
 
 from docx import Document as Docx
 from docx.table import Table
@@ -16,21 +18,31 @@ log = logging.getLogger(__name__)
 CHUNKER_VERSION = "v2"
 _qdrant_client = None
 _dense_model = None
-_sparse_model = None
 _ocr_engine = None
+_dense_lock = Lock()
+_TOKEN_RE = re.compile(r"[\w'-]+", re.UNICODE)
 
 
 def _ocr_text(image) -> str:
     """Run local OCR. OCR never sends document images to an external service."""
     if not settings.local_services:
         # RapidOCR's ONNX runtime can exceed Render's 512 MB free instance limit
-        # when loaded alongside the embedding models. Tesseract uses a separate,
-        # bounded subprocess in production; local development keeps RapidOCR.
+        # when loaded alongside the embedding model. Keep production OCR in a
+        # separate Tesseract process; local development keeps RapidOCR.
         import pytesseract
         from PIL import Image
         if isinstance(image, (bytes, bytearray)):
-            image = Image.open(io.BytesIO(image))
-        return pytesseract.image_to_string(image.convert("RGB"))
+            with Image.open(io.BytesIO(image)) as source:
+                converted = source.convert("RGB")
+                try:
+                    return pytesseract.image_to_string(converted)
+                finally:
+                    converted.close()
+        converted = image.convert("RGB")
+        try:
+            return pytesseract.image_to_string(converted)
+        finally:
+            converted.close()
     global _ocr_engine
     from rapidocr import RapidOCR
 
@@ -43,8 +55,12 @@ def _ocr_text(image) -> str:
 
 def _pdf_ocr_page(pdf_document, page_index: int) -> str:
     try:
-        rendered = pdf_document[page_index].render(scale=2.0).to_pil()
-        return _ocr_text(rendered)
+        scale = 2.0 if settings.local_services else 1.35
+        rendered = pdf_document[page_index].render(scale=scale).to_pil()
+        try:
+            return _ocr_text(rendered)
+        finally:
+            rendered.close()
     except Exception as exc:
         log.warning("PDF OCR failed for page %s (%s)", page_index + 1, type(exc).__name__)
         return ""
@@ -169,9 +185,10 @@ def embed(texts: list[str]) -> list[list[float]]:
     if settings.local_services or not settings.hf_token:
         from fastembed import TextEmbedding
         global _dense_model
-        if _dense_model is None:
-            _dense_model = TextEmbedding(model_name=settings.hf_embed_model)
-        return [v.tolist() for v in _dense_model.embed(texts)]
+        with _dense_lock:
+            if _dense_model is None:
+                _dense_model = TextEmbedding(model_name=settings.hf_embed_model)
+            return [v.tolist() for v in _dense_model.embed(texts)]
     import httpx
     r = httpx.post("https://router.huggingface.co/hf-inference/models/" + settings.hf_embed_model,
                    headers={"Authorization": "Bearer " + settings.hf_token},
@@ -181,6 +198,16 @@ def embed(texts: list[str]) -> list[list[float]]:
     if data and isinstance(data[0], (int, float)):
         data = [data]
     return data
+
+
+def lexical_vector(text: str) -> models.SparseVector:
+    """Build a deterministic sparse bag-of-words vector; Qdrant applies IDF."""
+    frequencies: dict[int, int] = {}
+    for token in _TOKEN_RE.findall(text.casefold()):
+        token_id = int.from_bytes(hashlib.blake2s(token.encode("utf-8"), digest_size=4).digest(), "little") & 0x7FFFFFFF
+        frequencies[token_id] = frequencies.get(token_id, 0) + 1
+    indices = sorted(frequencies)
+    return models.SparseVector(indices=indices, values=[math.log1p(frequencies[index]) for index in indices])
 
 
 def qdrant():
@@ -223,43 +250,41 @@ def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
     chunks = split_pages(pages)
     if not chunks:
         raise ValueError("no_extractable_text")
-    vectors = embed([x["text"] for x in chunks])
-    from fastembed import SparseTextEmbedding
-    global _sparse_model
-    if _sparse_model is None:
-        _sparse_model = SparseTextEmbedding(model_name="Qdrant/bm25")
-    sparse = list(_sparse_model.embed([x["text"] for x in chunks]))
-    collection = ensure_collection(len(vectors[0]))
-    old_ids = _existing_ids(collection, org_id, doc_id)
-    points = []
+    client = qdrant()
+    old_ids = _existing_ids(client, org_id, doc_id)
+    collection = None
     new_ids = []
-    for i, (chunk, dense, lex) in enumerate(zip(chunks, vectors, sparse)):
-        point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{doc_id}:{CHUNKER_VERSION}:{sha256}:{i}"))
-        new_ids.append(point_id)
-        points.append(models.PointStruct(id=point_id,
-            vector={"dense": dense, "lexical": models.SparseVector(indices=lex.indices.tolist(), values=lex.values.tolist())},
-            payload={"org_id": org_id, "document_id": doc_id, "filename": filename, "sha256": sha256,
-                "index_version": CHUNKER_VERSION, "chunk_index": i, "text": chunk["text"],
-                "page": chunk["page"], "location": chunk["location"], "start_char": chunk["start_char"],
-                "end_char": chunk["end_char"], "status": "staging"}))
+    batch_size = 32
+    for start in range(0, len(chunks), batch_size):
+        batch_chunks = chunks[start:start + batch_size]
+        vectors = embed([x["text"] for x in batch_chunks])
+        if collection is None:
+            collection = ensure_collection(len(vectors[0]))
+        points = []
+        for offset, (chunk, dense) in enumerate(zip(batch_chunks, vectors)):
+            i = start + offset
+            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{doc_id}:{CHUNKER_VERSION}:{sha256}:{i}"))
+            new_ids.append(point_id)
+            points.append(models.PointStruct(id=point_id,
+                vector={"dense": dense, "lexical": lexical_vector(chunk["text"])},
+                payload={"org_id": org_id, "document_id": doc_id, "filename": filename, "sha256": sha256,
+                    "index_version": CHUNKER_VERSION, "chunk_index": i, "text": chunk["text"],
+                    "page": chunk["page"], "location": chunk["location"], "start_char": chunk["start_char"],
+                    "end_char": chunk["end_char"], "status": "staging"}))
+        collection.upload_points(settings.qdrant_collection, points, wait=True)
     # Stage a complete new version, activate it, then remove old points. A failed
     # reindex therefore leaves the previous complete index available to retrieval.
-    collection.upload_points(settings.qdrant_collection, points, wait=True)
     collection.set_payload(settings.qdrant_collection, payload={"status": "active"}, points=new_ids, wait=True)
     obsolete = [point_id for point_id in old_ids if point_id not in set(new_ids)]
     if obsolete:
         collection.delete(settings.qdrant_collection, points_selector=models.PointIdsList(points=obsolete), wait=True)
     page_numbers = [x[0] for x in pages if x[0] is not None]
-    return len(points), max(page_numbers) if page_numbers else None
+    return len(chunks), max(page_numbers) if page_numbers else None
 
 
 def retrieve(org_id: str, query: str, limit=16, document_ids=None):
     qv = embed([query])[0]
-    from fastembed import SparseTextEmbedding
-    global _sparse_model
-    if _sparse_model is None:
-        _sparse_model = SparseTextEmbedding(model_name="Qdrant/bm25")
-    sv = list(_sparse_model.query_embed(query))[0]
+    sv = lexical_vector(query)
     must = [models.FieldCondition(key="org_id", match=models.MatchValue(value=org_id)),
             models.FieldCondition(key="status", match=models.MatchValue(value="active"))]
     if document_ids:
@@ -267,8 +292,7 @@ def retrieve(org_id: str, query: str, limit=16, document_ids=None):
     filt = models.Filter(must=must)
     result = qdrant().query_points(collection_name=settings.qdrant_collection,
         prefetch=[models.Prefetch(query=qv, using="dense", filter=filt, limit=80),
-                  models.Prefetch(query=models.SparseVector(indices=sv.indices.tolist(), values=sv.values.tolist()),
-                                  using="lexical", filter=filt, limit=80)],
+                  models.Prefetch(query=sv, using="lexical", filter=filt, limit=80)],
         query=models.FusionQuery(fusion=models.Fusion.RRF), limit=limit, with_payload=True)
     return [{**p.payload, "score": p.score} for p in result.points]
 
