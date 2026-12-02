@@ -266,7 +266,9 @@ def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
     if not chunks:
         raise ValueError("no_extractable_text")
     client = qdrant()
-    batch_size = 32
+    # Smaller batches in production (Render free tier: 512 MB RAM) to avoid
+    # OOM during embedding + Qdrant upload. Local mode can use larger batches.
+    batch_size = 8 if not settings.local_services else 32
     first_batch = chunks[:batch_size]
     first_vectors = embed([x["text"] for x in first_batch])
     # The collection may not exist on the first upload. Create it before

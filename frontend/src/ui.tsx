@@ -27,16 +27,27 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function request(path: string, init: RequestInit = {}) {
-    let response: Response;
-    try {
-      response = await fetch(API + path, {
-        ...init,
-        headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      });
-    } catch {
-      throw new Error('The API is restarting after a memory spike. Wait a moment and retry; if an upload failed, selecting the same file again will retry it.');
-    }
+  async function request(path: string, init: RequestInit = {}, retries = 3) {
+   let response: Response | undefined;
+   let lastError: unknown;
+   for (let attempt = 0; attempt < retries; attempt++) {
+     try {
+       response = await fetch(API + path, {
+         ...init,
+         headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+       });
+       break;
+     } catch (err) {
+       lastError = err;
+       if (attempt < retries - 1) {
+         await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+         continue;
+       }
+     }
+   }
+   if (!response) {
+     throw new Error('The API is unreachable. Render free services spin down after inactivity — wait a moment, then try again.');
+   }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       if (response.status === 401 && token) {
