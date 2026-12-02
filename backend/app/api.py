@@ -85,6 +85,22 @@ class ApprovalIn(BaseModel): approved:bool; note:str=""
 def health():
     return {"ok": True, "env": settings.app_env, "services": _check_external_services()}
 
+@app.get("/")
+def root():
+    return {
+        "name": "NexusIQ API",
+        "version": "0.1.0",
+        "status": "running",
+        "docs": "/docs",
+        "health": "/healthz",
+        "endpoints": {
+            "auth": ["/v1/auth/login", "/v1/auth/signup"],
+            "documents": ["/v1/documents"],
+            "chat": ["/v1/chat"],
+            "status": ["/v1/status"]
+        }
+    }
+
 @app.get("/v1/status")
 def status(p=Depends(principal)):
     ready = (bool(settings.nvidia_api_key) if settings.llm_mode == "nvidia" else
