@@ -187,9 +187,9 @@ function App() {
           </div>
           <div className="story-foot"><span>Private by workspace</span><span>Built for clear answers</span></div>
         </section>
-        <section className="auth-panel">
+        <section className="auth-panel glass-panel shadow-medium">
           <div className="auth-panel-top"><span>Workspace intelligence</span><span className="secure-label"><span /> Secure access</span></div>
-          <form className="auth-card" onSubmit={authenticate}>
+          <form className="auth-card glass-card" onSubmit={authenticate}>
             <div className="auth-heading">
               <div className="auth-icon"><BrandMark /></div>
               <p className="eyebrow">{isSignup ? 'GET STARTED' : 'WELCOME BACK'}</p>
@@ -201,7 +201,7 @@ function App() {
             <label className="field"><span>Password</span><input type="password" autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 12 characters' : 'Enter your password'} value={password} onChange={event => setPassword(event.target.value)} minLength={isSignup ? 12 : 1} maxLength={128} required /></label>
             {isSignup && <p className="password-hint">Use 12 or more characters to help protect your workspace.</p>}
             {error && <div className="form-error" role="alert">{error}</div>}
-            <button className="primary-button auth-submit" disabled={busy}>{busy ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}<span aria-hidden="true">↗</span></button>
+            <button className="primary-button auth-submit btn-glass" disabled={busy}>{busy ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}<span aria-hidden="true">↗</span></button>
             <div className="auth-switch"><span>{isSignup ? 'Already have an account?' : 'New to NexusIQ?'}</span><button type="button" onClick={() => { setAuthMode(isSignup ? 'signin' : 'signup'); setError(''); }}>{isSignup ? 'Sign in' : 'Create account'}</button></div>
           </form>
           <div className="auth-panel-foot">By continuing, you’ll create a separate workspace for your documents.</div>
@@ -212,11 +212,11 @@ function App() {
 
   return (
     <main className="app-shell">
-      <aside className="sidebar">
+      <aside className="sidebar glass-panel shadow-medium">
         <a className="app-brand" href="#top"><BrandMark /><span>NexusIQ</span></a>
         <div className="workspace-switch"><span className="workspace-avatar">{(accountWorkspace || workspaceName || 'N')[0].toUpperCase()}</span><span><b>{accountWorkspace || workspaceName || 'Knowledge space'}</b><small>{accountEmail || 'Private workspace'}</small></span><span className="switch-chevron">⌄</span></div>
-        <div className="sidebar-section-title"><span>LIBRARY</span><button className="icon-button" title="Refresh documents" onClick={() => void refresh()}>↻</button></div>
-        <label className="upload-card">
+        <div className="sidebar-section-title"><span>LIBRARY</span><button className="icon-button btn-glass" title="Refresh documents" onClick={() => void refresh()}>↻</button></div>
+        <label className="upload-card glass-card">
           <span className="upload-symbol">＋</span><span><b>{busy ? 'Working…' : 'Add documents'}</b><small>PDF, Word, text, Markdown</small></span>
           <input type="file" accept=".pdf,.docx,.txt,.md" disabled={busy} onChange={event => { void upload(event.target.files?.[0]); event.currentTarget.value = ''; }} />
         </label>
@@ -225,33 +225,33 @@ function App() {
         <div className="document-list">
           {docs.length === 0 && <div className="document-empty">Your library is ready.<br />Add a document to begin.</div>}
           {docs.map(document => (
-            <article className={`document-row ${selectedDocs.includes(document.id) ? 'is-selected' : ''}`} key={document.id}>
+            <article className={`document-row glass-card ${selectedDocs.includes(document.id) ? 'is-selected' : ''}`} key={document.id}>
               <label className="document-select"><input type="checkbox" checked={selectedDocs.includes(document.id)} onChange={() => toggleDoc(document.id)} /><span className="file-glyph">▤</span><span className="document-name"><b title={document.filename}>{document.filename}</b><small title={document.error_code || undefined}>{document.status === 'ready' ? `${document.chunks} passages` : document.status === 'failed' ? `Failed — click ↻ to retry` : document.status}</small></span></label>
-              {['ready', 'failed'].includes(document.status) && <button className="row-action" title={document.status === 'failed' ? 'Retry processing from stored upload' : 'Re-read document'} aria-label={`${document.status === 'failed' ? 'Retry' : 'Re-read'} ${document.filename}`} disabled={busy} onClick={() => void reindex(document.id)}>↻</button>}
+              {['ready', 'failed'].includes(document.status) && <button className="row-action btn-glass" title={document.status === 'failed' ? 'Retry processing from stored upload' : 'Re-read document'} aria-label={`${document.status === 'failed' ? 'Retry' : 'Re-read'} ${document.filename}`} disabled={busy} onClick={() => void reindex(document.id)}>↻</button>}
             </article>
           ))}
         </div>
-        <div className="sidebar-bottom"><div className="provider-status"><span className={`status-dot ${status?.provider_ready ? 'is-live' : ''}`} /><span><b>{status?.provider_ready ? 'AI ready' : 'Connecting to AI'}</b><small>{providerLabel}</small></span></div><button className="signout-button" onClick={() => { localStorage.removeItem('token'); setToken(''); setDocs([]); setMessages([]); setConversationId(''); }}>Sign out <span>↗</span></button></div>
+        <div className="sidebar-bottom"><div className="provider-status"><span className={`status-dot ${status?.provider_ready ? 'is-live' : ''}`} /><span><b>{status?.provider_ready ? 'AI ready' : 'Connecting to AI'}</b><small>{providerLabel}</small></span></div><button className="signout-button btn-glass" onClick={() => { localStorage.removeItem('token'); setToken(''); setDocs([]); setMessages([]); setConversationId(''); }}>Sign out <span>↗</span></button></div>
       </aside>
 
       <section className="workspace" id="top">
         <header className="workspace-header"><div className="breadcrumb"><span>{accountWorkspace || workspaceName || 'Workspace'}</span><span className="crumb-slash">/</span><b>Ask</b></div><div className="header-actions"><span className="header-live"><i /> Private workspace</span><span className="user-avatar">{(accountEmail || email || 'U')[0].toUpperCase()}</span></div></header>
-        <div className="workspace-main">
+        <div className="workspace-main glass-card">
           <div className="page-intro"><div className="eyebrow"><span className="eyebrow-dot" /> YOUR KNOWLEDGE ASSISTANT</div><h1>Ask your workspace.</h1><p>Get clear answers from your documents, with sources you can trust.</p></div>
           {status?.llm_mode === 'nvidia' && !status.provider_ready && <div className="notice">The AI provider is not configured yet. Add NVIDIA_API_KEY to the project environment and restart the API.</div>}
           <div className="conversation" aria-live="polite">
             {messages.length === 0 ? (
-              <div className="welcome-state"><div className="welcome-orb"><BrandMark /></div><h2>What would you like to know?</h2><p>Ask a question, compare ideas, or find a detail hidden in your files.</p><div className="suggestion-list"><button onClick={() => setQuestion('Summarize the key points in my documents')}>Summarize my documents <span>↗</span></button><button onClick={() => setQuestion('What are the main topics covered?')}>Find the main topics <span>↗</span></button><button onClick={() => setQuestion('Compare the key recommendations across my documents')}>Compare recommendations <span>↗</span></button></div></div>
+              <div className="welcome-state"><div className="welcome-orb"><BrandMark /></div><h2>What would you like to know?</h2><p>Ask a question, compare ideas, or find a detail hidden in your files.</p><div className="suggestion-list"><button className="btn-glass" onClick={() => setQuestion('Summarize the key points in my documents')}>Summarize my documents <span>↗</span></button><button className="btn-glass" onClick={() => setQuestion('What are the main topics covered?')}>Find the main topics <span>↗</span></button><button className="btn-glass" onClick={() => setQuestion('Compare the key recommendations across my documents')}>Compare recommendations <span>↗</span></button></div></div>
             ) : messages.map((message, index) => (
-              <article className={`message ${message.role}`} key={`${index}-${message.role}`}>
+              <article className={`message-row-card message ${message.role}`} key={`${index}-${message.role}`}>
                 <div className="message-avatar">{message.role === 'assistant' ? <BrandMark /> : (accountEmail[0] || email[0] || 'U').toUpperCase()}</div>
-                <div className="message-body"><span className="message-label">{message.role === 'assistant' ? 'NexusIQ' : 'You'}</span><p>{message.content}</p>{message.citations?.length ? <div className="citation-list"><span className="citation-label">SOURCES · {message.citations.length}</span>{message.citations.map(citation => <details className="citation" key={citation.number}><summary><span className="citation-number">{String(citation.number).padStart(2, '0')}</span><span><b>{citation.filename}</b><small>{citation.location || `Page ${citation.page ?? '—'}`}</small></span><span className="citation-chevron">⌄</span></summary><blockquote>{citation.excerpt}</blockquote></details>)}</div> : null}</div>
+                <div className="message-body message-glass"><span className="message-label">{message.role === 'assistant' ? 'NexusIQ' : 'You'}</span><p>{message.content}</p>{message.citations?.length ? <div className="citation-list"><span className="citation-label">SOURCES · {message.citations.length}</span>{message.citations.map(citation => <details className="citation" key={citation.number}><summary><span className="citation-number">{String(citation.number).padStart(2, '0')}</span><span><b>{citation.filename}</b><small>{citation.location || `Page ${citation.page ?? '—'}`}</small></span><span className="citation-chevron">⌄</span></summary><blockquote>{citation.excerpt}</blockquote></details>)}</div> : null}</div>
               </article>
             ))}
             {busy && <div className="thinking"><span className="thinking-dots"><i /><i /><i /></span><span>{docs.length && messages[messages.length - 1]?.role === 'user' ? 'Searching your sources…' : 'Reading document…'}</span></div>}
           </div>
           {error && <div className="notice error-notice" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss message">×</button></div>}
-          <form className="composer" onSubmit={ask}><div className="composer-top"><textarea value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder="Ask anything about your documents…" rows={2} /><button className="send-button" disabled={busy || !question.trim()} aria-label="Send question">↑</button></div><div className="composer-bottom"><span><kbd>↵</kbd> to ask <span className="hint-separator">·</span> <kbd>shift ↵</kbd> for a new line</span><span>{selectedDocs.length ? `${selectedDocs.length} source${selectedDocs.length > 1 ? 's' : ''} selected` : 'Searching all documents'}</span></div></form>
+          <form className="composer" onSubmit={ask}><div className="composer-top"><textarea value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder="Ask anything about your documents…" rows={2} /><button className="send-button btn-glass" disabled={busy || !question.trim()} aria-label="Send question">↑</button></div><div className="composer-bottom"><span><kbd>↵</kbd> to ask <span className="hint-separator">·</span> <kbd>shift ↵</kbd> for a new line</span><span>{selectedDocs.length ? `${selectedDocs.length} source${selectedDocs.length > 1 ? 's' : ''} selected` : 'Searching all documents'}</span></div></form>
           <footer className="workspace-foot">NexusIQ can make mistakes. Verify important details in the cited source.</footer>
         </div>
       </section>

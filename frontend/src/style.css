@@ -8,3 +8,113 @@
 @media(max-width:1000px){.auth-shell{grid-template-columns:.9fr 1.1fr}.auth-story{padding-right:34px;padding-left:34px}.float-card-a{left:-6px}.float-card-b{right:-5px}.app-shell{grid-template-columns:252px minmax(0,1fr)}.sidebar{padding-right:13px;padding-left:13px}.workspace-main{padding-top:38px}}
 @media(max-width:720px){.auth-shell{grid-template-columns:1fr}.auth-story{display:none}.auth-panel{min-height:100vh;padding:24px}.auth-panel-top{font-size:11px}.auth-card{margin:auto}.app-shell{grid-template-columns:1fr}.sidebar{position:relative;height:auto;max-height:none;padding:14px 15px 10px;border-right:0;border-bottom:1px solid #e9ebf0}.app-brand{padding:0 2px 13px}.workspace-switch{display:none}.sidebar-section-title{position:absolute;top:13px;right:14px;margin:0}.sidebar-section-title>span{display:none}.upload-card{padding:8px 9px}.upload-symbol{width:25px;height:25px}.document-heading{margin:13px 4px 4px}.sidebar-note{margin-bottom:3px}.document-list{max-height:145px}.sidebar-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:6px}.provider-status{padding:4px 3px}.provider-status small{max-width:150px}.signout-button{width:auto;gap:14px;padding:8px}.workspace-header{height:50px;padding:0 17px}.workspace-main{min-height:calc(100vh - 50px);padding:28px 17px 12px}.page-intro{margin-bottom:9px}.page-intro h1{font-size:27px}.conversation{min-height:260px;padding:14px 0}.welcome-state>p{max-width:320px;margin-right:auto;margin-left:auto;line-height:1.7}.suggestion-list{gap:6px}.suggestion-list button{font-size:9px}.composer-bottom{font-size:8px}.workspace-foot{font-size:8px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* ── Glass effects, shadows, hover polish ── */
+.glass{
+  background: rgba(255,255,255,0.65);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid rgba(255,255,255,0.55);
+  box-shadow: 0 10px 30px rgba(20,25,37,0.06), 0 1px 2px rgba(255,255,255,0.9) inset;
+}
+.glass-panel{
+  background: rgba(255,255,255,0.7);
+  backdrop-filter: blur(16px) saturate(1.1);
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
+  border: 1px solid rgba(255,255,255,0.6);
+  box-shadow: 0 16px 48px rgba(20,25,37,0.08), 0 1px 2px rgba(255,255,255,0.9) inset;
+}
+.glass-card{
+  position:relative;
+  background: rgba(255,255,255,0.75);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.5);
+  box-shadow: 0 8px 24px rgba(20,25,37,0.05);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.glass-card:hover{
+  transform: translateY(-2px);
+  box-shadow: 0 16px 40px rgba(20,25,37,0.10), 0 1px 2px rgba(255,255,255,0.9) inset;
+  border-color: rgba(100,86,217,0.35);
+}
+.glass-card:active{
+  transform: translateY(0);
+  box-shadow: 0 6px 16px rgba(20,25,37,0.06);
+}
+
+/* Glass buttons */
+.btn-glass{
+  background: rgba(255,255,255,0.6);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255,255,255,0.6);
+  color: #48415f;
+  box-shadow: 0 4px 12px rgba(20,25,37,0.04);
+  transition: all .18s ease;
+}
+.btn-glass:hover{
+  background: rgba(255,255,255,0.85);
+  border-color: rgba(100,86,217,0.5);
+  color: #5145bd;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(20,25,37,0.08);
+}
+.btn-glass:active{
+  transform: translateY(0);
+}
+
+/* Glass message bubbles */
+.message-glass{
+  background: rgba(255,255,255,0.7);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255,255,255,0.5);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(20,25,37,0.05);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.message-glass:hover{
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(20,25,37,0.08);
+}
+
+/* Soft glow for interactive elements */
+.glow-hover{
+  transition: all .2s ease;
+}
+.glow-hover:hover{
+  box-shadow: 0 0 20px rgba(100,86,217,0.25);
+}
+
+/* Enhanced shadows for key areas */
+.shadow-soft{
+  box-shadow: 0 4px 20px rgba(20,25,37,0.04);
+}
+.shadow-medium{
+  box-shadow: 0 12px 40px rgba(20,25,37,0.07);
+}
+
+/* Conversation message hover */
+.message-row-card{
+  transition: background .2s ease, border-color .2s ease;
+}
+.message-row-card:hover{
+  background: rgba(100,86,217,0.04);
+  border-color: rgba(100,86,217,0.15);
+}
+
+/* Document row glass */
+.document-row{
+  transition: all .2s ease;
+}
+.document-row:hover{
+  background: rgba(245,243,255,0.6);
+  border-left-color: #9389e7;
+}
+
+/* Focus rings for inputs */
+input:focus, textarea:focus{
+  border-color: #9389e7;
+  box-shadow: 0 0 0 3px rgba(147,137,231,0.18);
+}
