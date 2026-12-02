@@ -226,7 +226,7 @@ function App() {
           {docs.length === 0 && <div className="document-empty">Your library is ready.<br />Add a document to begin.</div>}
           {docs.map(document => (
             <article className={`document-row ${selectedDocs.includes(document.id) ? 'is-selected' : ''}`} key={document.id}>
-              <label className="document-select"><input type="checkbox" checked={selectedDocs.includes(document.id)} onChange={() => toggleDoc(document.id)} /><span className="file-glyph">▤</span><span className="document-name"><b title={document.filename}>{document.filename}</b><small title={document.error_code || undefined}>{document.status === 'ready' ? `${document.chunks} passages` : document.status === 'failed' ? `Failed · ${document.error_code || 'unknown_error'} · re-upload to retry` : document.status}</small></span></label>
+              <label className="document-select"><input type="checkbox" checked={selectedDocs.includes(document.id)} onChange={() => toggleDoc(document.id)} /><span className="file-glyph">▤</span><span className="document-name"><b title={document.filename}>{document.filename}</b><small title={document.error_code || undefined}>{document.status === 'ready' ? `${document.chunks} passages` : document.status === 'failed' ? `Failed — click ↻ to retry` : document.status}</small></span></label>
               {['ready', 'failed'].includes(document.status) && <button className="row-action" title={document.status === 'failed' ? 'Retry processing from stored upload' : 'Re-read document'} aria-label={`${document.status === 'failed' ? 'Retry' : 'Re-read'} ${document.filename}`} disabled={busy} onClick={() => void reindex(document.id)}>↻</button>}
             </article>
           ))}
