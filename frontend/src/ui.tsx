@@ -35,7 +35,7 @@ function App() {
         headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       });
     } catch {
-      throw new Error('Could not reach the API. Render may be waking the service; wait a moment and retry.');
+      throw new Error('The API is restarting after a memory spike. Wait a moment and retry; if an upload failed, selecting the same file again will retry it.');
     }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
