@@ -71,6 +71,76 @@ def generate_gemini(prompt: str) -> tuple[str, str]:
             raise RuntimeError(f"Gemini request failed with HTTP {exc.response.status_code}") from exc
     raise RuntimeError(f"Gemini models unavailable or rate-limited ({last_error or 'unknown provider error'})")
 
+def generate_general_nvidia(prompt: str) -> tuple[str, str]:
+    """Generate an answer from general knowledge (not restricted to documents)."""
+    if not settings.nvidia_api_key:
+        raise RuntimeError("NVIDIA API key is missing. Set NVIDIA_API_KEY in the project .env file.")
+    model_name = settings.nvidia_model
+    try:
+        response = httpx.post(
+            "https://integrate.api.nvidia.com/v1/chat/completions",
+            headers={"Authorization": f"Bearer {settings.nvidia_api_key}", "Content-Type": "application/json"},
+            json={
+                "model": model_name,
+                "messages": [
+                    {"role": "system", "content": "You are a helpful assistant. Explain terms, concepts, and questions clearly using your general knowledge. If you are unsure, say so. Do not claim information comes from uploaded documents unless evidence is provided."},
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.3,
+                "max_tokens": 1600,
+                "stream": False,
+            },
+            timeout=90,
+        )
+        if response.status_code == 429 or response.status_code >= 500:
+            raise RuntimeError(f"NVIDIA API is temporarily unavailable (HTTP {response.status_code}).")
+        response.raise_for_status()
+        body = response.json()
+        text = body["choices"][0]["message"].get("content", "")
+        if not text or not text.strip():
+            raise RuntimeError("NVIDIA returned an empty response.")
+        return text.strip(), model_name
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 410:
+            raise RuntimeError(f"NVIDIA model '{model_name}' is no longer available. Set NVIDIA_MODEL to an active NVIDIA Build model.") from exc
+        raise RuntimeError(f"NVIDIA API request failed with HTTP {exc.response.status_code}. Check NVIDIA_API_KEY and NVIDIA_MODEL.") from exc
+    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+        raise RuntimeError(f"NVIDIA API connection failed ({type(exc).__name__}).") from exc
+
+
+def generate_general_gemini(prompt: str) -> tuple[str, str]:
+    """Generate an answer from general knowledge (not restricted to documents)."""
+    if not settings.gemini_api_key:
+        raise RuntimeError("Gemini API key is missing. Set GEMINI_API_KEY in the project .env file.")
+    last_error = None
+    for model_name in dict.fromkeys(GEMINI_MODELS):
+        try:
+            response = httpx.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+                headers={"x-goog-api-key": settings.gemini_api_key},
+                json={
+                    "systemInstruction": {"parts": [{"text": "You are a helpful assistant. Explain terms, concepts, and questions clearly using your general knowledge. If you are unsure, say so. Do not claim information comes from uploaded documents unless evidence is provided."}]},
+                    "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.3, "maxOutputTokens": 1600},
+                },
+                timeout=90,
+            )
+            if response.status_code in (429, 500, 502, 503, 504):
+                last_error = f"{model_name} returned HTTP {response.status_code}"
+                continue
+            response.raise_for_status()
+            body = response.json()
+            text = "".join(p.get("text", "") for p in body["candidates"][0]["content"]["parts"])
+            if not text.strip():
+                raise RuntimeError("Gemini returned an empty response")
+            return text.strip(), model_name
+        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            last_error = type(exc).__name__
+        except httpx.HTTPStatusError as exc:
+            raise RuntimeError(f"Gemini request failed with HTTP {exc.response.status_code}") from exc
+    raise RuntimeError(f"Gemini models unavailable or rate-limited ({last_error or 'unknown provider error'})")
+
+
 def _answer_legacy(org_id: str, question: str):
     hits=retrieve(org_id,question)
     if not hits: return {"answer":"I could not find supporting information in your workspace documents.","citations":[],"model":"none"}
@@ -123,7 +193,56 @@ def answer(org_id: str, question: str, history: list[dict] | None=None, document
             candidates.setdefault(key,{**hit,"rrf_score":0.0})["rrf_score"] += 1.0/(60+rank)
     hits=sorted(candidates.values(),key=lambda item:item["rrf_score"],reverse=True)[:24]
     if not hits:
-        return {"answer":"I could not find supporting information in the selected workspace documents. Try selecting a document or using terms that appear in it.","citations":[],"model":"none"}
+        # No document evidence — explain from general knowledge instead
+        general_prompt = ("Explain the following term or concept clearly and simply. Provide its meaning, "
+                          "usage, and context. If it is a word, include its definition and example usage. "
+                          "If it is a topic, summarize what it is and why it matters. Clearly state this is "
+                          "general knowledge, not from uploaded documents. QUESTION: " + question)
+        if settings.llm_mode == "mock":
+            text = ("General knowledge (not from your documents): The uploaded documents do not contain "
+                    "information about this topic. Configure an LLM provider (NVIDIA_API_KEY or GEMINI_API_KEY) "
+                    "to get an AI-generated explanation.")
+            model = "mock"
+        elif settings.llm_mode == "nvidia":
+            if not settings.nvidia_api_key:
+                text = ("General knowledge (not from your documents): The uploaded documents do not contain "
+                        "information about this topic. Set NVIDIA_API_KEY to get an AI-generated explanation.")
+                model = "mock"
+            else:
+                gen_text, model = generate_general_nvidia(general_prompt)
+                text = "General knowledge (not from your documents): " + gen_text
+        elif settings.llm_mode == "gemini":
+            if not settings.gemini_api_key:
+                text = ("General knowledge (not from your documents): The uploaded documents do not contain "
+                        "information about this topic. Set GEMINI_API_KEY to get an AI-generated explanation.")
+                model = "mock"
+            else:
+                gen_text, model = generate_general_gemini(general_prompt)
+                text = "General knowledge (not from your documents): " + gen_text
+        else:
+            if not settings.hf_token:
+                text = ("General knowledge (not from your documents): The uploaded documents do not contain "
+                        "information about this topic. Configure an LLM provider to get an AI-generated explanation.")
+                model = "mock"
+            else:
+                models = [settings.hf_chat_model, "mistralai/Mistral-7B-Instruct-v0.3", "HuggingFaceH4/zephyr-7b-beta"]
+                last = None; gen_text = ""; model_name_used = ""
+                for name in models:
+                    try:
+                        response = httpx.post("https://router.huggingface.co/v1/chat/completions",
+                            headers={"Authorization": "Bearer " + settings.hf_token},
+                            json={"model": name, "messages": [{"role": "user", "content": general_prompt}],
+                                  "temperature": 0.1, "max_tokens": 1600}, timeout=90)
+                        response.raise_for_status(); gen_text = response.json()["choices"][0]["message"]["content"]; model_name_used = name; break
+                    except Exception as exc: last = exc
+                if not gen_text:
+                    text = ("General knowledge (not from your documents): The uploaded documents do not contain "
+                            "information about this topic. All model fallbacks failed.")
+                    model = "mock"
+                else:
+                    text = "General knowledge (not from your documents): " + gen_text
+                    model = model_name_used
+        return {"answer": text, "citations": [], "model": model}
     evidence=[]; citations=[]; used_chars=0; max_context_chars=28000
     for hit in hits:
         location=hit.get("location") or (f"page {hit['page']}" if hit.get("page") else f"chunk {hit['chunk_index']+1}")
