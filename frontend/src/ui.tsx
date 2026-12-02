@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-type Doc = { id: string; filename: string; status: string; chunks: number; pages: number | null };
+type Doc = { id: string; filename: string; status: string; error_code?: string | null; chunks: number; pages: number | null };
 type Cite = { number: number; filename: string; page: number | null; location?: string; excerpt: string; score: number };
 type Msg = { role: string; content: string; citations?: Cite[] };
 type AuthMode = 'signin' | 'signup';
@@ -89,7 +89,7 @@ function App() {
   useEffect(() => { if (token) void refresh(); }, [token]);
 
   useEffect(() => {
-    if (!token || !docs.some(document => document.status === 'processing')) return;
+    if (!token || !docs.some(document => ['processing', 'reindexing'].includes(document.status))) return;
     const timer = window.setInterval(() => { void refresh(); }, 3000);
     return () => window.clearInterval(timer);
   }, [token, docs]);
@@ -215,8 +215,8 @@ function App() {
           {docs.length === 0 && <div className="document-empty">Your library is ready.<br />Add a document to begin.</div>}
           {docs.map(document => (
             <article className={`document-row ${selectedDocs.includes(document.id) ? 'is-selected' : ''}`} key={document.id}>
-              <label className="document-select"><input type="checkbox" checked={selectedDocs.includes(document.id)} onChange={() => toggleDoc(document.id)} /><span className="file-glyph">▤</span><span className="document-name"><b title={document.filename}>{document.filename}</b><small>{document.status === 'ready' ? `${document.chunks} passages` : document.status}</small></span></label>
-              {!['processing', 'reindexing'].includes(document.status) && <button className="row-action" title="Re-read document" aria-label={`Re-read ${document.filename}`} disabled={busy} onClick={() => void reindex(document.id)}>↻</button>}
+              <label className="document-select"><input type="checkbox" checked={selectedDocs.includes(document.id)} onChange={() => toggleDoc(document.id)} /><span className="file-glyph">▤</span><span className="document-name"><b title={document.filename}>{document.filename}</b><small title={document.error_code || undefined}>{document.status === 'ready' ? `${document.chunks} passages` : document.status === 'failed' ? `Failed · ${document.error_code || 'unknown_error'} · re-upload to retry` : document.status}</small></span></label>
+              {document.status === 'ready' && <button className="row-action" title="Re-read document" aria-label={`Re-read ${document.filename}`} disabled={busy} onClick={() => void reindex(document.id)}>↻</button>}
             </article>
           ))}
         </div>
