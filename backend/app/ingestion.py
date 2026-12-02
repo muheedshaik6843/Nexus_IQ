@@ -254,6 +254,9 @@ def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
     old_ids = _existing_ids(client, org_id, doc_id)
     collection = None
     new_ids = []
+    # Each attempt gets fresh point IDs. Reusing IDs would replace the active
+    # points with staging points before the new index was complete.
+    generation = uuid.uuid4().hex
     batch_size = 32
     for start in range(0, len(chunks), batch_size):
         batch_chunks = chunks[start:start + batch_size]
@@ -263,7 +266,7 @@ def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
         points = []
         for offset, (chunk, dense) in enumerate(zip(batch_chunks, vectors)):
             i = start + offset
-            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{doc_id}:{CHUNKER_VERSION}:{sha256}:{i}"))
+            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{doc_id}:{CHUNKER_VERSION}:{sha256}:{generation}:{i}"))
             new_ids.append(point_id)
             points.append(models.PointStruct(id=point_id,
                 vector={"dense": dense, "lexical": lexical_vector(chunk["text"])},
@@ -275,9 +278,13 @@ def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
     # Stage a complete new version, activate it, then remove old points. A failed
     # reindex therefore leaves the previous complete index available to retrieval.
     collection.set_payload(settings.qdrant_collection, payload={"status": "active"}, points=new_ids, wait=True)
-    obsolete = [point_id for point_id in old_ids if point_id not in set(new_ids)]
-    if obsolete:
-        collection.delete(settings.qdrant_collection, points_selector=models.PointIdsList(points=obsolete), wait=True)
+    if old_ids:
+        try:
+            collection.delete(settings.qdrant_collection, points_selector=models.PointIdsList(points=old_ids), wait=True)
+        except Exception:
+            # The new complete version is already active. A stale version costs
+            # storage, but must not turn a successful reindex into a failed one.
+            log.exception("Could not remove obsolete Qdrant points for document %s", doc_id)
     page_numbers = [x[0] for x in pages if x[0] is not None]
     return len(chunks), max(page_numbers) if page_numbers else None
 
