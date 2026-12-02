@@ -27,6 +27,10 @@ async def lifespan(app: FastAPI):
     with SessionLocal() as db:
         db.execute(update(Document).where(Document.status == "processing").values(
             status="failed", error_code="worker_restarted"))
+        # A reindex starts only from ready, so the old Qdrant generation remains
+        # usable if Render restarted before the replacement finished.
+        db.execute(update(Document).where(Document.status == "reindexing").values(
+            status="ready", error_code="worker_restarted"))
         db.commit()
     yield
     from .ingestion import _qdrant_client
@@ -87,18 +91,18 @@ def me(p=Depends(principal),db:Session=Depends(get_db)):
     org=db.get(Organization,p["org_id"])
     return {"id":p["user"].id,"email":p["user"].email,"organization_id":p["org_id"],"organization_name":org.name if org else "Workspace","role":p["role"]}
 
-def _ingest_document(document_id: str):
+def _ingest_document(document_id: str, event_type: str = "document.ingested"):
     # The free Render instance has 512 MB. Keep OCR/embedding work for separate
     # uploads from overlapping and multiplying the peak memory footprint.
     with _INGESTION_LOCK:
-        _process_document(document_id)
+        _process_document(document_id, event_type)
 
 
-def _process_document(document_id: str):
+def _process_document(document_id: str, event_type: str = "document.ingested"):
     """Process a persisted upload outside the request so large files cannot time out the browser."""
     with SessionLocal() as db:
         doc = db.get(Document, document_id)
-        if doc is None or doc.status != "processing":
+        if doc is None or doc.status not in ("processing", "reindexing"):
             return
         try:
             raw = get(doc.object_key)
@@ -108,7 +112,7 @@ def _process_document(document_id: str):
             doc.chunk_count = count
             doc.page_count = page_count
             doc.error_code = None
-            db.add(AuditEvent(org_id=doc.org_id, actor_id=doc.uploaded_by, event_type="document.ingested",
+            db.add(AuditEvent(org_id=doc.org_id, actor_id=doc.uploaded_by, event_type=event_type,
                               resource_type="document", resource_id=doc.id,
                               metadata_json={"sha256": doc.sha256, "chunks": count}))
             db.commit()
@@ -116,7 +120,7 @@ def _process_document(document_id: str):
             db.rollback()
             doc = db.get(Document, document_id)
             if doc is not None:
-                doc.status = "failed"
+                doc.status = "ready" if doc.status == "reindexing" else "failed"
                 doc.error_code = type(exc).__name__[:60]
                 db.commit()
             logging.exception("ingestion failed document=%s", document_id)
@@ -158,24 +162,15 @@ def documents(p=Depends(principal),db:Session=Depends(get_db)):
     rows=db.scalars(select(Document).where(Document.org_id==p["org_id"]).order_by(Document.created_at.desc())).all()
     return [{"id":d.id,"filename":d.filename,"status":d.status,"chunks":d.chunk_count,"pages":d.page_count,"created_at":d.created_at} for d in rows]
 
-@app.post("/v1/documents/{document_id}/reindex")
-def reindex_document(document_id:str,p=Depends(principal),db:Session=Depends(get_db)):
+@app.post("/v1/documents/{document_id}/reindex", status_code=202)
+def reindex_document(document_id:str,background_tasks:BackgroundTasks,p=Depends(principal),db:Session=Depends(get_db)):
     doc=db.scalar(select(Document).where(Document.id==document_id,Document.org_id==p["org_id"]))
     if not doc: raise HTTPException(404,"Document not found")
-    if doc.status=="processing": raise HTTPException(409,"Document is already processing")
-    doc.status="processing"; db.commit()
-    try:
-        raw=get(doc.object_key); pages=extract(doc.filename,raw)
-        count,page_count=index_document(p["org_id"],doc.id,doc.filename,doc.sha256,pages)
-        doc=db.get(Document,document_id); doc.status="ready"; doc.chunk_count=count; doc.page_count=page_count
-        doc.error_code=None
-        db.add(AuditEvent(org_id=p["org_id"],actor_id=p["user"].id,event_type="document.reindexed",resource_type="document",resource_id=doc.id,metadata_json={"chunks":count,"index_version":"v2"}))
-        db.commit()
-    except Exception as exc:
-        db.rollback(); doc=db.get(Document,document_id); doc.status="failed"; doc.error_code=type(exc).__name__[:60]; db.commit()
-        logging.exception("reindex failed document=%s",document_id)
-        raise HTTPException(502,"Document reindex failed; previous active index is retained where possible") from exc
-    return {"id":doc.id,"status":doc.status,"chunks":doc.chunk_count,"pages":doc.page_count}
+    if doc.status!="ready":
+        raise HTTPException(409,"Only a ready document can be reindexed. Re-upload failed documents to retry ingestion.")
+    doc.status="reindexing"; db.commit()
+    background_tasks.add_task(_ingest_document, doc.id, "document.reindexed")
+    return {"id":doc.id,"status":"processing","chunks":doc.chunk_count,"pages":doc.page_count}
 
 @app.post("/v1/chat")
 def chat(body:ChatIn,p=Depends(principal),db:Session=Depends(get_db)):
@@ -188,7 +183,7 @@ def chat(body:ChatIn,p=Depends(principal),db:Session=Depends(get_db)):
         history=[{"role":m.role,"content":m.content} for m in reversed(previous)]
     selected_ids=None
     if body.document_ids:
-        selected=db.scalars(select(Document).where(Document.id.in_(body.document_ids),Document.org_id==p["org_id"],Document.status=="ready")).all()
+        selected=db.scalars(select(Document).where(Document.id.in_(body.document_ids),Document.org_id==p["org_id"],Document.status.in_(["ready", "reindexing"]))).all()
         if len(selected)!=len(set(body.document_ids)): raise HTTPException(404,"One or more selected documents are unavailable")
         selected_ids=[d.id for d in selected]
     try: result=answer(p["org_id"],body.question,history=history,document_ids=selected_ids)
