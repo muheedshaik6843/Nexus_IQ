@@ -246,6 +246,21 @@ def _existing_ids(client, org_id: str, doc_id: str):
             return ids
 
 
+def has_active_document_index(org_id: str, doc_id: str) -> bool:
+    """Return whether a document has a complete, currently searchable generation."""
+    client = qdrant()
+    if not client.collection_exists(settings.qdrant_collection):
+        return False
+    filt = models.Filter(must=[
+        models.FieldCondition(key="org_id", match=models.MatchValue(value=org_id)),
+        models.FieldCondition(key="document_id", match=models.MatchValue(value=doc_id)),
+        models.FieldCondition(key="status", match=models.MatchValue(value="active")),
+    ])
+    points, _ = client.scroll(settings.qdrant_collection, scroll_filter=filt, limit=1,
+                              with_payload=False, with_vectors=False)
+    return bool(points)
+
+
 def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
     chunks = split_pages(pages)
     if not chunks:
