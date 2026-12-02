@@ -138,6 +138,11 @@ def answer(org_id: str, question: str, history: list[dict] | None=None, document
        "Use conversation history only to resolve references; prior assistant answers are not evidence. Address every part of a multi-part question, include relevant specifics, and state clearly when the documents do not contain an answer. "
        "Cite each factual claim with its matching source number, for example [1]. Do not invent details.\n"
        f"CONVERSATION HISTORY (context only):\n{transcript or '(none)'}\n\nCURRENT QUESTION:\n{question}\n\nEVIDENCE:\n"+"\n\n".join(evidence))
+    # Gracefully degrade to mock when the configured provider key is missing
+    if settings.llm_mode == "nvidia" and not settings.nvidia_api_key:
+        settings.llm_mode = "mock"
+    elif settings.llm_mode == "gemini" and not settings.gemini_api_key:
+        settings.llm_mode = "mock"
     if settings.llm_mode == "mock":
         text="Mock mode: retrieved evidence is available below. Configure a provider API key and set LLM_MODE to that provider to generate a model answer.\n"+"\n".join(f"[{i+1}] {h['text'][:280]}" for i,h in enumerate(hits[:3])); model="mock"
     elif settings.llm_mode == "nvidia":
