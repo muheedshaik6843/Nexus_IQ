@@ -216,7 +216,7 @@ function App() {
           {docs.map(document => (
             <article className={`document-row ${selectedDocs.includes(document.id) ? 'is-selected' : ''}`} key={document.id}>
               <label className="document-select"><input type="checkbox" checked={selectedDocs.includes(document.id)} onChange={() => toggleDoc(document.id)} /><span className="file-glyph">▤</span><span className="document-name"><b title={document.filename}>{document.filename}</b><small>{document.status === 'ready' ? `${document.chunks} passages` : document.status}</small></span></label>
-              {document.status !== 'processing' && <button className="row-action" title="Re-read document" aria-label={`Re-read ${document.filename}`} disabled={busy} onClick={() => void reindex(document.id)}>↻</button>}
+              {!['processing', 'reindexing'].includes(document.status) && <button className="row-action" title="Re-read document" aria-label={`Re-read ${document.filename}`} disabled={busy} onClick={() => void reindex(document.id)}>↻</button>}
             </article>
           ))}
         </div>
