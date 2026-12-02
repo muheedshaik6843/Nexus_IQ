@@ -1,4 +1,5 @@
 import hashlib, logging, re, uuid
+from threading import Lock
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, BackgroundTasks
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
 app=FastAPI(title="NexusIQ API",version="0.1.0",lifespan=lifespan)
 app.add_middleware(CORSMiddleware,allow_origins=settings.frontend_origins.split(","),allow_credentials=True,allow_methods=["GET","POST","DELETE"],allow_headers=["Authorization","Content-Type"])
 graph=build_graph(MemorySaver()) # Replace with PostgresSaver in deployed multi-worker environment.
+_INGESTION_LOCK = Lock()
 
 class LoginIn(BaseModel): email:str; password:str
 class SignupIn(BaseModel):
@@ -86,6 +88,13 @@ def me(p=Depends(principal),db:Session=Depends(get_db)):
     return {"id":p["user"].id,"email":p["user"].email,"organization_id":p["org_id"],"organization_name":org.name if org else "Workspace","role":p["role"]}
 
 def _ingest_document(document_id: str):
+    # The free Render instance has 512 MB. Keep OCR/embedding work for separate
+    # uploads from overlapping and multiplying the peak memory footprint.
+    with _INGESTION_LOCK:
+        _process_document(document_id)
+
+
+def _process_document(document_id: str):
     """Process a persisted upload outside the request so large files cannot time out the browser."""
     with SessionLocal() as db:
         doc = db.get(Document, document_id)
