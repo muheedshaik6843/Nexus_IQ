@@ -12,7 +12,7 @@ from .db import get_db, SessionLocal
 from .models import User, Membership, Organization, Document, Conversation, Message, Approval, AuditEvent
 from .security import principal, verify_password, hash_password, mint, require_role
 from .storage import ensure_bucket, put, get
-from .ingestion import extract, index_document
+from .ingestion import extract, index_document, has_active_document_index
 from .rag import answer
 from .agent import build_graph, begin, decide
 from langgraph.checkpoint.memory import MemorySaver
@@ -167,11 +167,16 @@ def documents(p=Depends(principal),db:Session=Depends(get_db)):
 def reindex_document(document_id:str,background_tasks:BackgroundTasks,p=Depends(principal),db:Session=Depends(get_db)):
     doc=db.scalar(select(Document).where(Document.id==document_id,Document.org_id==p["org_id"]))
     if not doc: raise HTTPException(404,"Document not found")
-    if doc.status!="ready":
-        raise HTTPException(409,"Only a ready document can be reindexed. Re-upload failed documents to retry ingestion.")
-    doc.status="reindexing"; db.commit()
-    background_tasks.add_task(_ingest_document, doc.id, "document.reindexed")
-    return {"id":doc.id,"status":"processing","chunks":doc.chunk_count,"pages":doc.page_count}
+    if doc.status not in ("ready", "failed"):
+        raise HTTPException(409,"Document is already processing")
+    previous_index_exists = has_active_document_index(doc.org_id, doc.id)
+    # Keep an existing generation searchable while retrying. A never-indexed
+    # failed upload stays processing so a second failure remains clearly failed.
+    doc.status = "reindexing" if previous_index_exists else "processing"
+    db.commit()
+    background_tasks.add_task(_ingest_document, doc.id,
+                              "document.reindexed" if previous_index_exists else "document.retry")
+    return {"id":doc.id,"status":doc.status,"chunks":doc.chunk_count,"pages":doc.page_count}
 
 @app.post("/v1/chat")
 def chat(body:ChatIn,p=Depends(principal),db:Session=Depends(get_db)):
