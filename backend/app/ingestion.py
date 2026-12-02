@@ -225,12 +225,16 @@ def qdrant():
 
 def ensure_collection(dim=384):
     c = qdrant()
-    if not c.collection_exists(settings.qdrant_collection):
-        c.create_collection(settings.qdrant_collection,
-            vectors_config={"dense": models.VectorParams(size=dim, distance=models.Distance.COSINE)},
-            sparse_vectors_config={"lexical": models.SparseVectorParams(modifier=models.Modifier.IDF)})
-        for field in ("org_id", "document_id", "status"):
-            c.create_payload_index(settings.qdrant_collection, field, models.PayloadSchemaType.KEYWORD)
+    try:
+        if not c.collection_exists(settings.qdrant_collection):
+            c.create_collection(settings.qdrant_collection,
+                vectors_config={"dense": models.VectorParams(size=dim, distance=models.Distance.COSINE)},
+                sparse_vectors_config={"lexical": models.SparseVectorParams(modifier=models.Modifier.IDF)})
+            for field in ("org_id", "document_id", "status"):
+                c.create_payload_index(settings.qdrant_collection, field, models.PayloadSchemaType.KEYWORD)
+    except Exception as exc:
+        log.exception("Qdrant collection setup failed: %s", exc)
+        raise RuntimeError(f"Qdrant unavailable: {exc}")
     return c
 
 
@@ -310,16 +314,20 @@ def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
 
 
 def retrieve(org_id: str, query: str, limit=16, document_ids=None):
-    qv = embed([query])[0]
-    sv = lexical_vector(query)
-    must = [models.FieldCondition(key="org_id", match=models.MatchValue(value=org_id)),
-            models.FieldCondition(key="status", match=models.MatchValue(value="active"))]
-    if document_ids:
-        must.append(models.FieldCondition(key="document_id", match=models.MatchAny(any=document_ids)))
-    filt = models.Filter(must=must)
-    result = qdrant().query_points(collection_name=settings.qdrant_collection,
-        prefetch=[models.Prefetch(query=qv, using="dense", filter=filt, limit=80),
-                  models.Prefetch(query=sv, using="lexical", filter=filt, limit=80)],
-        query=models.FusionQuery(fusion=models.Fusion.RRF), limit=limit, with_payload=True)
-    return [{**p.payload, "score": p.score} for p in result.points]
+    try:
+        qv = embed([query])[0]
+        sv = lexical_vector(query)
+        must = [models.FieldCondition(key="org_id", match=models.MatchValue(value=org_id)),
+                models.FieldCondition(key="status", match=models.MatchValue(value="active"))]
+        if document_ids:
+            must.append(models.FieldCondition(key="document_id", match=models.MatchAny(any=document_ids)))
+        filt = models.Filter(must=must)
+        result = qdrant().query_points(collection_name=settings.qdrant_collection,
+            prefetch=[models.Prefetch(query=qv, using="dense", filter=filt, limit=80),
+                      models.Prefetch(query=sv, using="lexical", filter=filt, limit=80)],
+            query=models.FusionQuery(fusion=models.Fusion.RRF), limit=limit, with_payload=True)
+        return [{**p.payload, "score": p.score} for p in result.points]
+    except Exception as exc:
+        log.exception("Qdrant retrieve failed: %s", exc)
+        return []
 

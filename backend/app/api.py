@@ -18,9 +18,41 @@ from .agent import build_graph, begin, decide
 from langgraph.checkpoint.memory import MemorySaver
 
 logging.basicConfig(level=settings.log_level)
+
+def _check_external_services() -> dict:
+    """Report which external services are reachable at startup."""
+    checks = {}
+    # Qdrant
+    try:
+        qdrant().collection_exists(settings.qdrant_collection)
+        checks["qdrant"] = "reachable"
+    except Exception as exc:
+        checks["qdrant"] = f"unreachable: {type(exc).__name__}"
+    # S3
+    if settings.local_services:
+        checks["s3"] = "local (file system)"
+    else:
+        try:
+            client().head_bucket(Bucket=settings.s3_bucket)
+            checks["s3"] = "reachable"
+        except Exception as exc:
+            checks["s3"] = f"unreachable: {type(exc).__name__}"
+    # LLM provider
+    if settings.llm_mode == "mock":
+        checks["llm"] = "mock (no key needed)"
+    elif settings.llm_mode == "nvidia":
+        checks["llm"] = "configured" if settings.nvidia_api_key else "missing NVIDIA_API_KEY"
+    elif settings.llm_mode == "gemini":
+        checks["llm"] = "configured" if settings.gemini_api_key else "missing GEMINI_API_KEY"
+    else:
+        checks["llm"] = "configured" if settings.hf_token else "missing HF_TOKEN"
+    return checks
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_bucket()
+    svc = _check_external_services()
+    log.info("External services: %s", svc)
     # A Render restart can interrupt an in-process background task. Make that
     # visible and allow the user to retry instead of leaving a document stuck.
     from sqlalchemy import update
@@ -50,7 +82,8 @@ class ChatIn(BaseModel): conversation_id:str|None=None; question:str=Field(min_l
 class ApprovalIn(BaseModel): approved:bool; note:str=""
 
 @app.get("/healthz")
-def health(): return {"ok":True,"env":settings.app_env}
+def health():
+    return {"ok": True, "env": settings.app_env, "services": _check_external_services()}
 
 @app.get("/v1/status")
 def status(p=Depends(principal)):
