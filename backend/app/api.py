@@ -160,7 +160,8 @@ async def upload(background_tasks:BackgroundTasks,file:UploadFile=File(...),p=De
 @app.get("/v1/documents")
 def documents(p=Depends(principal),db:Session=Depends(get_db)):
     rows=db.scalars(select(Document).where(Document.org_id==p["org_id"]).order_by(Document.created_at.desc())).all()
-    return [{"id":d.id,"filename":d.filename,"status":d.status,"chunks":d.chunk_count,"pages":d.page_count,"created_at":d.created_at} for d in rows]
+    return [{"id":d.id,"filename":d.filename,"status":d.status,"error_code":d.error_code,
+             "chunks":d.chunk_count,"pages":d.page_count,"created_at":d.created_at} for d in rows]
 
 @app.post("/v1/documents/{document_id}/reindex", status_code=202)
 def reindex_document(document_id:str,background_tasks:BackgroundTasks,p=Depends(principal),db:Session=Depends(get_db)):
