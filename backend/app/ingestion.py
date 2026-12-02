@@ -266,18 +266,20 @@ def index_document(org_id: str, doc_id: str, filename: str, sha256: str, pages):
     if not chunks:
         raise ValueError("no_extractable_text")
     client = qdrant()
+    batch_size = 32
+    first_batch = chunks[:batch_size]
+    first_vectors = embed([x["text"] for x in first_batch])
+    # The collection may not exist on the first upload. Create it before
+    # scrolling for an older generation, otherwise Qdrant returns 404 here.
+    collection = ensure_collection(len(first_vectors[0]))
     old_ids = _existing_ids(client, org_id, doc_id)
-    collection = None
     new_ids = []
     # Each attempt gets fresh point IDs. Reusing IDs would replace the active
     # points with staging points before the new index was complete.
     generation = uuid.uuid4().hex
-    batch_size = 32
     for start in range(0, len(chunks), batch_size):
         batch_chunks = chunks[start:start + batch_size]
-        vectors = embed([x["text"] for x in batch_chunks])
-        if collection is None:
-            collection = ensure_collection(len(vectors[0]))
+        vectors = first_vectors if start == 0 else embed([x["text"] for x in batch_chunks])
         points = []
         for offset, (chunk, dense) in enumerate(zip(batch_chunks, vectors)):
             i = start + offset
