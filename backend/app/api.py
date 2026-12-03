@@ -11,13 +11,14 @@ from .config import settings
 from .db import get_db, SessionLocal
 from .models import User, Membership, Organization, Document, Conversation, Message, Approval, AuditEvent
 from .security import principal, verify_password, hash_password, mint, require_role
-from .storage import ensure_bucket, put, get
-from .ingestion import extract, index_document, has_active_document_index
+from .storage import ensure_bucket, put, get, client
+from .ingestion import extract, index_document, has_active_document_index, qdrant
 from .rag import answer
 from .agent import build_graph, begin, decide
 from langgraph.checkpoint.memory import MemorySaver
 
 logging.basicConfig(level=settings.log_level)
+log = logging.getLogger(__name__)
 
 def _check_external_services() -> dict:
     """Report which external services are reachable at startup."""
